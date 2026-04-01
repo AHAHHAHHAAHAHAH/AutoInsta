@@ -1,0 +1,12 @@
+version: "3.9"
+
+services:
+  autoinsta:
+    build: .
+    container_name: autoinsta_ghost
+    restart: always
+    volumes:
+      - ./chrome_profile:/app/chrome_profile
+    environment:
+      - DISPLAY=:99
+    shm_size: "256m"
