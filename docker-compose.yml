@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   autoinsta:
     build: .
@@ -9,4 +7,5 @@ services:
       - ./chrome_profile:/app/chrome_profile
     environment:
       - DISPLAY=:99
+      - PYTHONUNBUFFERED=1
     shm_size: "256m"

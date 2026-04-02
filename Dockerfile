@@ -1,8 +1,9 @@
 FROM python:3.11-slim
 
-# Dipendenze di sistema: Xvfb + dipendenze Playwright/Chromium
+# Dipendenze di sistema: Xvfb + xauth + dipendenze Playwright/Chromium
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
+    xauth \
     libnss3 \
     libatk1.0-0 \
     libatk-bridge2.0-0 \
@@ -37,4 +38,4 @@ RUN playwright install chromium
 COPY . .
 
 # Avvia main.py sotto display virtuale Xvfb (invisibile, zero schermo reale)
-CMD ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x720x24", "python", "main.py"]
+CMD xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" python -u main.py
