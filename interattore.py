@@ -1,110 +1,107 @@
-"""
-AGENTE 4 - INTERATTORE (Braccio Operativo)
-===========================================
-Responsabilità: Eseguire materialmente le azioni umane su un Reel di Instagram
-già validato dall'Esploratore (Agente 3).
-
-PERIMETRO RIGIDO:
-- Questo file non contiene logica di scroll, validazione, rete o timing ciclico.
-- Usa ESCLUSIVAMENTE locatori di accessibilità ARIA (get_by_role, get_by_label, ecc.).
-- Nessuna classe CSS hardcoded.
-- Ogni singola interazione è separata da una latenza umana randomizzata.
-- Usa ESCLUSIVAMENTE la Sync API di Playwright (coerente con sync_playwright del Guardiano).
-"""
-
 import random
 import time
 import logging
 
 logger = logging.getLogger(__name__)
 
-def _pausa(min_s: float, max_s: float) -> None:
-    time.sleep(random.uniform(min_s, max_s))
+def _pausa(min_s, max_s, azione=""):
+    attesa = random.uniform(min_s, max_s)
+    if azione:
+        logger.info(f"   -> {azione} ({attesa:.1f}s)")
+    time.sleep(attesa)
 
 class InterattoreAgent:
-    _TESTO_COMMENTO: str = "u are so beautiful 😍❤️"
-    _MAX_LIKE_COMMENTI: int = 7
+    _TESTO_COMMENTO = "u are so beautiful 😍❤️"
 
-    def esegui_interazione(self, page) -> None:
-        logger.info("[Interattore] Inizio interazione...")
-        # Clicca sul centro dello schermo per attivare/fermare il video
-        page.mouse.click(640, 400) 
-        _pausa(0.5, 1.0)
-        
-        self._like_reel(page)
-        self._repost_reel(page)
-        self._commenta_reel(page)
-        self._like_commenti(page)
-        self._chiudi_pannello_commenti(page)
+    def esegui_interazione(self, page):
+        logger.info(">>> INIZIO SEQUENZA D'ATTACCO BASSO LIVELLO <<<")
 
-    def _like_reel(self, page) -> None:
+        # 1. LIKE AL REEL
+        logger.info("[1/4] LIKE AL REEL")
         try:
-            # CORREZIONE: Usa un selettore universale per aria-label
-            bottone = page.locator("[aria-label='Mi piace'], [aria-label='Like']").first
-            bottone.wait_for(state="visible", timeout=3000)
-            bottone.click()
-            logger.info("Like al Reel eseguito.")
-        except Exception:
-            logger.warning("Impossibile mettere like (già messo o non trovato).")
-        _pausa(1.5, 3.0)
-
-    def _repost_reel(self, page) -> None:
-        try:
-            condividi = page.locator("[aria-label='Condividi'], [aria-label='Share']").first
-            condividi.wait_for(state="visible", timeout=3000)
-            condividi.click()
-            _pausa(1.5, 2.5)
-            
-            # Instagram ha diversi testi per il repost
-            repost = page.locator("text='Repost', text='Aggiungi a un tuo post', text='Add to story'").first
-            repost.wait_for(state="visible", timeout=3000)
-            repost.click()
-            logger.info("Repost eseguito.")
+            # Trova l'icona SVG, ma clicca il suo contenitore "Genitore" (..) che è quello realmente cliccabile!
+            btn_like = page.locator("svg[aria-label='Mi piace'], svg[aria-label='Like']").first
+            if btn_like.is_visible(timeout=2000):
+                btn_like.locator("..").click(timeout=2000)
+                logger.info("✅ Cuore cliccato aggirando lo scudo invisibile!")
+            else:
+                logger.warning("❌ Cuore non visibile (forse già cliccato o in caricamento).")
         except Exception as e:
-            logger.warning("Impossibile fare repost.")
-        _pausa(2.0, 4.0)
+            logger.warning(f"❌ Errore Like Reel: {e}")
+        _pausa(1.5, 2.5, "Attesa server IG")
 
-    def _commenta_reel(self, page) -> None:
+        # 2. COMMENTO (Simulazione umana pura)
+        logger.info("[2/4] COMMENTO")
         try:
-            commenta = page.locator("[aria-label='Commenta'], [aria-label='Comment']").first
-            commenta.wait_for(state="visible", timeout=3000)
-            commenta.click()
-            _pausa(1.5, 2.5)
-
-            # Il box testo è una textarea
-            box = page.locator("textarea").first
-            box.wait_for(state="visible", timeout=3000)
-            box.click()
-            _pausa(0.5, 1.0)
+            # get_by_role("textbox") è infallibile per aggirare le finte caselle di Instagram
+            box = page.get_by_role("textbox").first
+            box.click(timeout=3000)
+            _pausa(0.5, 1.0, "Focus sulla casella acquisito")
             
-            page.keyboard.type(self._TESTO_COMMENTO, delay=random.randint(50, 150))
-            _pausa(0.5, 1.0)
-            page.keyboard.press("Enter")
-            logger.info("Commento inserito.")
-        except Exception:
-            logger.warning("Impossibile commentare.")
-        _pausa(2.0, 3.5)
-
-    def _like_commenti(self, page) -> None:
-        try:
-            cuori = page.locator("[aria-label='Mi piace'], [aria-label='Like']")
-            totale = min(cuori.count(), self._MAX_LIKE_COMMENTI)
+            # Digita lettera per lettera come faresti tu sulla tastiera
+            logger.info("Digito il testo...")
+            box.press_sequentially(self._TESTO_COMMENTO, delay=150)
+            _pausa(1.0, 1.5, "Testo inserito")
             
-            # Partiamo da 1 perché l'indice 0 di solito è il Like del Reel principale
-            for i in range(1, totale + 1):
-                btn = cuori.nth(i)
-                if btn.is_visible():
-                    btn.click()
-                    _pausa(1.5, 3.0)
-            logger.info("Like aggiunti a %d commenti.", totale)
-        except Exception:
-            logger.warning("Errore nei like ai commenti.")
+            # Preme fisicamente il tasto INVIO per spararlo
+            box.press("Enter")
+            logger.info("✅ Commento sparato con successo!")
+        except Exception as e:
+            logger.warning(f"❌ Errore Commento: {e}")
+        _pausa(3.0, 4.0, "Tempo di rendering del commento a schermo")
 
-    def _chiudi_pannello_commenti(self, page) -> None:
+        # 3. LIKE AI COMMENTI (Forzati dentro la modale aperta)
+        logger.info("[3/4] LIKE AI COMMENTI")
         try:
-            chiudi = page.locator("[aria-label='Chiudi'], [aria-label='Close']").first
-            chiudi.click()
-        except Exception:
-            # Fallback sicuro: premi Esc
+            # Cerca i cuori SOLO all'interno della finestra di dialogo dei commenti
+            cuori_commenti = page.locator("div[role='dialog'] svg[aria-label='Mi piace'], div[role='dialog'] svg[aria-label='Like']")
+            
+            totale = cuori_commenti.count()
+            max_likes = min(totale, 4) 
+            messi = 0
+            
+            for i in range(max_likes):
+                # Come per il Reel, clicca il contenitore invisibile attorno all'SVG
+                cuori_commenti.nth(i).locator("..").click(timeout=2000)
+                messi += 1
+                _pausa(1.5, 2.5, f"Like al commento {i+1} messo")
+            logger.info(f"✅ Messi {messi} like ai commenti degli utenti!")
+        except Exception as e:
+            logger.warning(f"❌ Nessun like ai commenti messo: l'interfaccia si è nascosta.")
+
+        # 4. REPOST (L'aeroplanino)
+        logger.info("[4/4] REPOST")
+        try:
+            # Chiude la finestra dei commenti per evitare che il menu dell'aeroplanino finisca "sotto"
+            logger.info("Chiudo i commenti premendo ESC...")
             page.keyboard.press("Escape")
-        _pausa(1.0, 2.0)
+            _pausa(1.0, 2.0, "Attesa animazione chiusura")
+
+            # Cerca l'aeroplanino e clicca il suo contenitore
+            btn_share = page.locator("svg[aria-label='Condividi'], svg[aria-label='Share']").first
+            btn_share.locator("..").click(timeout=3000)
+            logger.info("Menu aeroplanino aperto!")
+            _pausa(2.0, 3.0, "Caricamento destinazioni")
+
+            # Cerca il tasto del Repost in tutte le salse testuali possibili
+            repost_options = ["storia", "story", "Aggiungi", "Repost"]
+            repost_fatto = False
+            
+            for opt in repost_options:
+                btn_repost = page.get_by_role("button").filter(has_text=opt).first
+                if btn_repost.is_visible(timeout=1000):
+                    btn_repost.click(timeout=2000)
+                    logger.info(f"✅ Repost confermato usando il tasto che conteneva: '{opt}'!")
+                    repost_fatto = True
+                    break
+            
+            if not repost_fatto:
+                logger.warning("❌ Tasto 'Aggiungi alla storia' / 'Repost' non trovato. Da PC a volte IG lo disabilita per certi audio.")
+        except Exception as e:
+            logger.warning(f"❌ Errore Repost: {e}")
+        
+        _pausa(2.0, 3.0, "Fine sequenza interattore")
+        
+        # Doppia passata di ESC per pulire tutto lo schermo e riprendere a scorrere
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")

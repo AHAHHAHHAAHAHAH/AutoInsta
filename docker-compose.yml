@@ -3,9 +3,12 @@ services:
     build: .
     container_name: autoinsta_ghost
     restart: always
+    ports:
+      - "8080:8080"
     volumes:
       - ./chrome_profile:/app/chrome_profile
     environment:
       - DISPLAY=:99
       - PYTHONUNBUFFERED=1
+      - TZ=Europe/Rome
     shm_size: "256m"

@@ -1,9 +1,12 @@
 FROM python:3.11-slim
 
-# Dipendenze di sistema: Xvfb + xauth + dipendenze Playwright/Chromium
+# Aggiunti x11vnc, fluxbox, novnc, websockify per la LIVE STREAMING
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
-    xauth \
+    x11vnc \
+    fluxbox \
+    novnc \
+    websockify \
     libnss3 \
     libatk1.0-0 \
     libatk-bridge2.0-0 \
@@ -37,5 +40,5 @@ RUN playwright install chromium
 # Copia tutto il codice sorgente
 COPY . .
 
-# Avvia main.py sotto display virtuale Xvfb (invisibile, zero schermo reale)
-CMD xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" python -u main.py
+# Avvia Schermo Virtuale + Window Manager + VNC Broadcaster + Web Server + Script Python
+CMD bash -c "rm -f /tmp/.X99-lock && Xvfb :99 -screen 0 1280x720x24 & fluxbox & x11vnc -display :99 -forever -nopw -bg & websockify --web /usr/share/novnc 8080 localhost:5900 & python -u main.py"

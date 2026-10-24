@@ -1,130 +1,86 @@
 import logging
 import random
-from datetime import datetime, timezone
-from typing import Optional, Callable
-from playwright.sync_api import Response
 from interattore import InterattoreAgent
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [ESPLORATORE] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger(__name__)
 
-MAX_REEL_VALIDI: int = 12
-ETA_MAX_ORE: int = 15
-LIKE_MIN: int = 20
-COMMENTI_MIN: int = 5
-# Aggiunte altre varianti di URL che usa Meta
-GRAPHQL_URL_FRAGMENTS = ("graphql/query", "api/v1/clips/home", "api/v1/feed/reels_media", "api/graphql", "clips/home")
+MAX_REEL_VALIDI = 12
 
 class EsploratoreAgent:
-    def __init__(self) -> None:
-        self._reel_validi: int = 0
-        self._stop: bool = False
-        self._reel_a_schermo_valido: bool = False
-        self._listener_fn: Optional[Callable] = None
-
-    def avvia_scansione(self, page) -> None:
-        logger.info("Scansione avviata. In attesa della rete...")
+    def __init__(self):
         self._reel_validi = 0
-        self._stop = False
-        self._reel_a_schermo_valido = False
 
-        # CLICCA LA PAGINA PER DARE IL FOCUS AL VIDEO
-        page.mouse.click(10, 10)
-        page.wait_for_timeout(1000)
-        # 📸 AGGIUNGI QUESTE DUE RIGHE QUI:
-        page.screenshot(path="debug_instagram.png")
-        logger.info("📸 Screenshot salvato! Controlla il file debug_instagram.png")
+    def avvia_scansione(self, page):
+        logger.info("🔥 SCANSIONE SBLOCCATA. Nessuna pietà per i giorni.")
+        
+        logger.info("[NAVIGAZIONE] Forzo il focus (640, 400)...")
+        try:
+            page.mouse.click(640, 400)
+        except: pass
+        page.wait_for_timeout(2000)
 
-        self._listener_fn = lambda response: self._on_response(response, page)
-        page.on("response", self._listener_fn)
+        while self._reel_validi < MAX_REEL_VALIDI:
+            logger.info("--------------------------------------------------")
+            page.wait_for_timeout(3000)
 
-        while not self._stop:
-            page.wait_for_timeout(2500) # Usa wait_for_timeout invece di time.sleep per non bloccare la rete!
+            # 1. Apri i commenti
+            logger.info("[SISTEMA] Cerco l'icona Commenti...")
+            try:
+                btn_commento = page.locator("svg[aria-label='Commenta'], svg[aria-label='Comment']").first
+                btn_commento.click(timeout=3000)
+                page.wait_for_timeout(2500)
+            except Exception as e:
+                logger.warning(f"[SISTEMA] Impossibile aprire i commenti. Scrollo oltre. {e}")
+                self._scorri_al_prossimo(page)
+                continue
 
-            if self._reel_a_schermo_valido:
-                logger.info("✅ Reel a schermo VALIDO. Invoco Interattore.")
-                try:
+            # 2. Leggi la data
+            logger.info("[SISTEMA] Cerco il tag <time>...")
+            try:
+                tempo_elemento = page.locator("time").first
+                tempo_testo = tempo_elemento.text_content(timeout=3000).lower()
+                logger.info(f"[LETTURA] Data trovata: '{tempo_testo}'")
+
+                if not tempo_testo.strip():
+                    raise ValueError("Stringa tempo vuota")
+
+                # REGOLE CAMBIATE: Scarta solo SETTIMANE (sett, w) e ANNI (y). 
+                is_vecchio = any(x in tempo_testo for x in ["sett", "w", "y"])
+                
+                # Accetta ORE (h), MINUTI (min), SECONDI (s) e GIORNI (g, d)!!
+                is_nuovo = any(x in tempo_testo for x in ["h", "min", "ora", "ore", "s", "g", "d", "istante"])
+
+                if is_vecchio:
+                    logger.info(f"[DECISIONE] ❌ Troppo vecchio (Settimane). Scarto.")
+                    self._chiudi_modali_e_scrolla(page)
+                elif is_nuovo:
+                    logger.info(f"[DECISIONE] ✅ ACCETTATO! AVVIO ATTACCO SUI TASTI VERTICALI!")
                     InterattoreAgent().esegui_interazione(page)
                     self._reel_validi += 1
-                    logger.info("Interazione n.%d completata su %d.", self._reel_validi, MAX_REEL_VALIDI)
-                except Exception as e:
-                    logger.warning("⚠️ Interazione fallita, passo oltre: %s", e)
-                
-                self._reel_a_schermo_valido = False
-                
-                if self._reel_validi >= MAX_REEL_VALIDI:
-                    self._stop = True
-                    break
-                self._scorri_al_prossimo(page)
-            else:
-                self._scorri_al_prossimo(page)
+                    logger.info(f"[STATISTICA] 🏆 Completata {self._reel_validi}/{MAX_REEL_VALIDI}.")
+                    self._chiudi_modali_e_scrolla(page)
+                else:
+                    logger.info(f"[DECISIONE] ❓ Data non decifrata ('{tempo_testo}'). Salto.")
+                    self._chiudi_modali_e_scrolla(page)
 
-        page.remove_listener("response", self._listener_fn)
-        logger.info("Scansione terminata.")
+            except Exception as e:
+                logger.warning(f"[SISTEMA] Lettura data fallita (Instagram lagga o struttura cambiata). Scrollo.")
+                self._chiudi_modali_e_scrolla(page)
 
-    def _on_response(self, response: Response, page) -> None:
-        if self._stop or self._reel_a_schermo_valido:
-            return
-        
-        try:
-            if response.status != 200:
-                return
-            if not any(f in response.url for f in GRAPHQL_URL_FRAGMENTS):
-                return
-            
-            body = response.json()
-            items = self._estrai_reel_dal_payload(body)
-            
-            for item in items:
-                metadati = self._estrai_metadati(item)
-                if metadati:
-                    pubblicato_il, like, commenti = metadati
-                    eta_ore = (datetime.now(tz=timezone.utc) - pubblicato_il).total_seconds() / 3600
-                    
-                    # LOG ECCEZIONALE: Ci dice esattamente i dati del Reel che ha appena scansionato!
-                    logger.info("📊 Trovato Reel! Età: %.1fh | Like: %d | Commenti: %d", eta_ore, like, commenti)
-                    
-                    if eta_ore <= ETA_MAX_ORE and like > LIKE_MIN and commenti >= COMMENTI_MIN:
-                        self._reel_a_schermo_valido = True
-                        break
-        except Exception:
-            pass
+        logger.info("🏁 MISSIONE COMPIUTA.")
 
-    def _estrai_reel_dal_payload(self, payload: dict) -> list[dict]:
-        candidates = []
-        try:
-            for edge in payload.get("data", {}).get("xdt_api__v1__clips__home__connection_v2", {}).get("edges", []):
-                candidates.append(edge.get("node", {}).get("media", edge.get("node", {})))
-        except Exception: pass
-        try:
-            for reel_obj in payload.get("reels_media", []):
-                candidates.extend(reel_obj.get("items", []))
-        except Exception: pass
-        try:
-            candidates.extend(payload.get("items", []))
-        except Exception: pass
-        return candidates
+    def _chiudi_modali_e_scrolla(self, page):
+        logger.info("[PULIZIA] Chiudo pannelli...")
+        for _ in range(2):
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(1000)
+        self._scorri_al_prossimo(page)
 
-    def _estrai_metadati(self, item: dict):
-        ts_raw = item.get("taken_at") or item.get("device_timestamp")
-        like_count = item.get("like_count") or item.get("facepile_top_likers_info", {}).get("like_count")
-        comment_count = item.get("comment_count")
-        
-        if ts_raw is None or like_count is None or comment_count is None:
-            return None
-            
+    def _scorri_al_prossimo(self, page):
         try:
-            return datetime.fromtimestamp(int(ts_raw), tz=timezone.utc), int(like_count), int(comment_count)
-        except Exception:
-            return None
-
-    def _scorri_al_prossimo(self, page) -> None:
-        if self._stop: return
-        
-        logger.info("⬇️ Scrollo giù per caricare un nuovo Reel...")
-        page.mouse.click(300, 300) # Clicca di nuovo per sicurezza
-        page.wait_for_timeout(500)
-        page.keyboard.press("PageDown") # PageDown è molto più aggressivo di Freccia Giù
-        
-        pausa = random.randint(3000, 5000)
-        page.wait_for_timeout(pausa)
+            page.mouse.click(640, 400)
+        except: pass
+        logger.info("[NAVIGAZIONE] Scendo giù...")
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(random.randint(3000, 5000))

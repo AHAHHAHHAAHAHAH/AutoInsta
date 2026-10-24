@@ -1,0 +1,25 @@
+
+# aggiunte per il backup su GitHub (24/10/2026)
+node_modules/
+.venv/
+venv/
+__pycache__/
+.next/
+.wrangler/
+.dart_tool/
+build/
+dist/
+.env
+.env.*
+*.env
+!*.env.example
+*.pem
+*.key
+.dev.vars
+scatti/
+pubblica/
+pubblica-prova/
+x4/
+piccole/
+.taste-skill/
+*.log
